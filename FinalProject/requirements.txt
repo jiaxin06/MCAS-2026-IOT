@@ -1,0 +1,20 @@
+# 網站與推論（樹莓派執行 app.py 需要）
+Flask>=3.0
+flask-sock>=0.7
+python-dotenv>=1.0
+numpy
+opencv-python-headless>=4.9
+onnxruntime>=1.20
+openai>=1.50
+
+# 樹莓派硬體（HW_MODE=auto 時需要）
+rpi-lgpio; platform_machine == "aarch64"
+
+# 訓練 / 微調（只跑網站可以不裝；樹莓派建議用 CPU 版：
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu ）
+torch
+torchvision
+onnx
+
+# 測試與畫報告圖（選用）
+# playwright requests matplotlib

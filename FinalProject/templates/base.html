@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}智取櫃 SmartLocker{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<nav class="nav">
+  <a class="brand" href="/"><i></i><span>智取櫃 SmartLocker</span></a>
+  <a class="tab {{ 'on' if page=='pickup' }}" href="/">取件</a>
+  <a class="tab {{ 'on' if page=='lab' }}" href="/lab">AI 實驗室</a>
+  {% if phone_sim %}<a class="tab {{ 'on' if page=='phone' }}" href="/phone">模擬手機</a>{% endif %}
+  <a class="tab {{ 'on' if page=='dashboard' }}" href="/dashboard">管理</a>
+  {% if admin %}<a class="tab" href="/logout">登出</a>{% endif %}
+</nav>
+<script>window.IS_ADMIN = {{ 'true' if admin else 'false' }};</script>
+<script src="{{ url_for('static', filename='common.js') }}"></script>
+{% block body %}{% endblock %}
+</body>
+</html>

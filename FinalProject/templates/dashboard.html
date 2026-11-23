@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}管理儀表板 · 智取櫃{% endblock %}
+{% block body %}
+<main class="wrap">
+  <div class="row spread"><h1>管理儀表板</h1>
+    <div class="row"><span class="chip" id="wsChip">連線中</span><span class="chip plain">硬體模式：{{ hw_mode }}</span>
+      <label class="switch small"><input type="checkbox" id="mute"> 網頁靜音</label></div></div>
+
+  <!-- 狀態機 + 數位分身 -->
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card stack">
+      <h3>取物櫃現在的狀態</h3>
+      <div class="fsm" id="fsm">
+        <div data-s="idle"><b>待機</b>沒人，螢幕關閉</div><div data-s="awake"><b>等待輸入</b>有人靠近</div>
+        <div data-s="unlocked" class="unlocked"><b>開鎖</b>取件／寄放</div><div data-s="lockout" class="lockout"><b>鎖定</b>錯太多次</div>
+      </div>
+      <p class="small muted" id="fsmNote">—</p>
+      <div class="row"><button id="aUnlock">遠端開鎖</button><button id="aReset">重設 / 解除鎖定</button>
+        <button class="sm" data-beep="success">♪ 成功</button><button class="sm" data-beep="fail">♪ 失敗</button><button class="sm" data-beep="alarm">♪ 鎖定</button></div>
+      <div id="hwErr" class="banner warn small" hidden></div>
+    </div>
+    <div class="twin">
+      <div class="row spread"><span class="lbl">數位分身：實體裝置現在長這樣</span><span class="buzz" id="buzz">蜂鳴器 靜音</span></div>
+      <div class="row" style="gap:20px;align-items:flex-start">
+        <div class="sevenseg" id="seg" style="flex:1"></div>
+        <div class="stack">
+          <div><span class="led g" id="led"></span> <span class="lbl" id="ledLbl">綠燈：熄滅</span></div>
+          <div class="led-legend" id="ledLegend" aria-label="綠燈亮法說明">
+            <span data-m="off">熄滅＝待機</span><span data-m="on">恆亮＝開鎖</span>
+            <span data-m="fast">快閃＝輸入錯誤</span><span data-m="slow">慢閃＝鎖定中</span></div>
+        </div>
+      </div>
+      <div><div class="lbl" id="doorLbl">櫃門：上鎖</div><div class="door"><i id="door"></i></div></div>
+    </div>
+  </div>
+
+  <!-- 感測器 + 今日使用 -->
+  <div class="section-head"><h2>感測器與使用情況</h2><p>距離每 0.25 秒透過 WebSocket 推送，紅色虛線是喚醒門檻。右邊是最近 24 小時的使用統計。</p></div>
+  <div class="grid cols-2">
+    <div class="card stack"><div class="row spread"><h3>超音波距離</h3><span class="chip" id="srcD">—</span></div>
+      <div class="sensor-val"><span id="vD">—</span> <small>cm</small></div><canvas class="chart" id="chD"></canvas>
+      <div class="slider" id="simD" hidden><label>模擬距離（沒接超音波時用拉桿假裝有人走近） <b id="vsD">150 cm</b></label>
+        <input type="range" id="sD" min="5" max="200" value="150" aria-label="模擬距離"></div>
+    </div>
+    <div class="card stack"><div class="row spread"><h3>最近 24 小時</h3><button class="sm" id="statsRefresh">重新整理</button></div>
+      <div class="kpis" id="kpis"></div>
+      <p class="small muted" id="kpiNote"></p>
+    </div>
+  </div>
+
+  <!-- 參數 + 待取包裹 -->
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card stack"><h2>系統參數</h2>
+      <p class="small muted">拉了馬上生效，也會存起來，重開機後還在。</p>
+      <div class="grid cols-2" id="settings">
+      {% for k, s in specs.items() %}
+        {% if s[2] == 1 %}
+        <label class="switch"><input type="checkbox" data-k="{{ k }}"> {{ s[3].split('（')[0] }}</label>
+        {% else %}
+        <div class="slider"><label>{{ s[3].split('，')[0].split('（')[0] }} <b data-v="{{ k }}">—</b></label>
+          <input type="range" data-k="{{ k }}" min="{{ s[1] }}" max="{{ s[2] }}" step="{{ 0.01 if k == 'conf_threshold' else 1 }}" aria-label="{{ s[3] }}"></div>
+        {% endif %}
+      {% endfor %}
+      </div>
+    </div>
+    <div class="card stack"><h2>待取包裹</h2>
+      <p class="small muted">外送員在取件頁切到「寄放包裹」寄放，關門後系統自動產生取件碼、傳簡訊給收件人。也可以在這裡手動產生。每組只能用一次。</p>
+      <div class="row"><input type="text" id="codeLabel" placeholder="收件人（例如：王小明）" maxlength="40" aria-label="收件人">
+        <input type="tel" id="codePhone" placeholder="手機（可不填）" maxlength="15" aria-label="收件人手機" inputmode="tel">
+        <button class="primary" id="codeNew">產生取件碼</button></div>
+      <div class="codes" id="codes"></div>
+    </div>
+  </div>
+
+  <!-- AI 助理 + 簡訊 -->
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card stack"><div class="row spread"><h2>AI 助理</h2>
+      <span class="chip {{ 'accent' if agent.configured else 'warn' }}">{{ agent.model if agent.configured else '尚未設定 LLM' }}</span></div>
+      <p class="small muted">包裹管家＋安全警衛＋辨識健康檢查。用講的就能查包裹、發提醒、抓亂試密碼的人、調參數。藍色小字是它實際呼叫了哪些工具。</p>
+      <div class="chat" id="chat"></div>
+      <div class="suggest" id="suggest"></div>
+      <form class="row" id="chatForm"><input type="text" id="chatIn" placeholder="例如：有哪些包裹還沒被領？" aria-label="對 AI 助理說話" autocomplete="off"><button class="primary">送出</button></form>
+    </div>
+    <div class="card stack"><div class="row spread"><h2>簡訊通知</h2>
+        <span class="chip {{ 'ok' if telegram else 'warn' }}">{{ 'Telegram 推播中' if telegram else '模擬（沒有真的寄出）' }}</span></div>
+      <p class="small muted">每則通知都會記在這裡。{% if phone_sim %}收件人那邊可以用 <a href="/phone" target="_blank">模擬手機</a> 頁輸入電話來看。{% endif %}
+        {% if not telegram %}在 <span class="mono">.env</span> 填 <span class="mono">TELEGRAM_BOT_TOKEN</span>、<span class="mono">TELEGRAM_CHAT_ID</span>，就會同時推播到你的 Telegram。{% endif %}</p>
+      <div class="list sms" id="sms"></div>
+    </div>
+  </div>
+
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card stack"><h2>事件紀錄</h2><div class="list" id="events"></div></div>
+    <div class="card stack"><h2>外送員</h2>
+      <p class="small muted">每位外送員各自一組 4 位數代碼，寄放時手寫這組。事件紀錄和待取包裹都會記下是誰放的；人離職或代碼外流就按「停用」。</p>
+      <div class="row"><input type="text" id="courierName" placeholder="外送員名字（例如：黑貓 王大哥）" maxlength="20" aria-label="外送員名字">
+        <button class="primary" id="courierNew">新增</button></div>
+      <div class="couriers" id="couriers"></div>
+    </div>
+  </div>
+
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card stack"><h2>接線對照（GPIO 編號＋排針 pin）</h2>
+      <table class="pins"><tr><th>裝置</th><th>腳位</th><th>說明</th></tr>
+        <tr><td>綠色 LED</td><td class="mono">GPIO {{ pins.led }}（pin {{ phys[pins.led] }}）</td><td>恆亮＝開鎖、快閃＝輸入錯誤、慢閃＝鎖定</td></tr>
+        <tr><td>蜂鳴器</td><td class="mono">GPIO {{ pins.buzzer }}（pin {{ phys[pins.buzzer] }}）</td><td>無源蜂鳴器，PWM 發聲</td></tr>
+        <tr><td>TM1637 七段顯示器</td><td class="mono">CLK {{ pins.tm_clk }}（pin {{ phys[pins.tm_clk] }}）/ DIO {{ pins.tm_dio }}（pin {{ phys[pins.tm_dio] }}）</td><td>顯示輸入的數字與狀態</td></tr>
+        <tr><td>HC-SR04 超音波</td><td class="mono">TRIG {{ pins.trig }}（pin {{ phys[pins.trig] }}）/ ECHO {{ pins.echo }}（pin {{ phys[pins.echo] }}）</td><td>偵測有沒有人靠近（ECHO 記得分壓到 3.3V）</td></tr>
+      </table>
+      <p class="small muted">腳位可以在 <span class="mono">.env</span> 改；把 <span class="mono">HW_MODE</span> 設成 <span class="mono">auto</span> 就會驅動實體裝置。</p>
+    </div>
+  </div>
+</main>
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+{% endblock %}

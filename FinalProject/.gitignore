@@ -1,0 +1,6 @@
+venv/
+.env
+__pycache__/
+data/
+models/*.tmp.onnx
+models/train.log
